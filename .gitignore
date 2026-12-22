@@ -1,0 +1,25 @@
+# Dependencies & build
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Sky's The Limit 2026 hackathon data: licensed, MUST NOT be committed!
+stl-hackathon-2026-grid-starter/
+*.zst
+*.jsonl
+*.parquet
+*.sqlite
+*.duckdb
+.cache/
+data-local/
+meta/
+
+# IDE & OS (keep .run/ JetBrains shared configs, ignore local workspace state)
+.idea/*
+!.idea/runConfigurations/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
+*.tsbuildinfo

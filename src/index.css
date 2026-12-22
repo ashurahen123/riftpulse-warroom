@@ -1,0 +1,57 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background-color: #060a13;
+    color: #f1f5f9;
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: 'Space Grotesk', 'Inter', sans-serif;
+  }
+
+  .font-mono-num {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.warroom-bg {
+  background-image:
+    radial-gradient(ellipse 70% 45% at 15% -10%, rgba(0, 174, 255, 0.14), transparent 65%),
+    radial-gradient(ellipse 60% 45% at 88% -5%, rgba(244, 63, 94, 0.10), transparent 65%),
+    linear-gradient(180deg, #060a13 0%, #09101f 100%);
+}
+
+.tactical-card {
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.86) 0%, rgba(9, 15, 30, 0.92) 100%);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.65);
+}
+
+.tactical-card-cyan {
+  background: linear-gradient(180deg, rgba(12, 26, 46, 0.90) 0%, rgba(8, 16, 32, 0.95) 100%);
+  border: 1px solid rgba(0, 174, 255, 0.28);
+}
+
+.tactical-card-rose {
+  background: linear-gradient(180deg, rgba(38, 15, 28, 0.86) 0%, rgba(18, 10, 22, 0.94) 100%);
+  border: 1px solid rgba(244, 63, 94, 0.28);
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.5);
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(56, 189, 248, 0.25);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(56, 189, 248, 0.45);
+}
