@@ -559,11 +559,128 @@ export function generateScoutingMarkdown(team: TeamProfile, opponent?: TeamProfi
   ];
 
   if (opponent) {
+    const h2h = computeMatchupComparison(team, opponent);
     lines.push(
       '',
-      `## 4. Series Matchup Note vs ${opponent.name}`,
-      `- Target **${team.roster.slice().sort((a, b) => a.provenChamps - b.provenChamps)[0]?.name || 'weakest pool'}** (${team.roster.slice().sort((a, b) => a.provenChamps - b.provenChamps)[0]?.role || 'role'}) in Games 3–5 Fearless Phase 2 bans.`
+      `## 4. Head-to-Head Matchup Edge vs ${opponent.name}`,
+      `- **First Voidgrub Delta**: ${h2h.firstGrubDelta >= 0 ? '+' : ''}${h2h.firstGrubDelta}% (${team.macro.firstGrubPct}% vs ${opponent.macro.firstGrubPct}%)`,
+      `- **First Dragon Delta**: ${h2h.firstDragonDelta >= 0 ? '+' : ''}${h2h.firstDragonDelta}% (${team.macro.firstDragonPct}% vs ${opponent.macro.firstDragonPct}%)`,
+      `- **First Turret Delta**: ${h2h.firstTowerDelta >= 0 ? '+' : ''}${h2h.firstTowerDelta}% (${team.macro.firstTowerPct}% vs ${opponent.macro.firstTowerPct}%)`,
+      `- **Topside Plate Bias Delta**: ${h2h.topsideBiasDelta >= 0 ? '+' : ''}${h2h.topsideBiasDelta}%`,
+      `- **Primary Fearless Pinch Target**: **${h2h.pinchTargetName}** (${h2h.pinchTargetRole} · Depth ${h2h.pinchTargetGrade} · ${h2h.pinchTargetProven} proven picks)`,
+      ...h2h.callouts.map((c) => `- ${c}`)
     );
+  }
+
+  return lines.join('\n');
+}
+
+export interface MatchupComparison {
+  teamAName: string;
+  teamBName: string;
+  firstGrubDelta: number;
+  firstDragonDelta: number;
+  firstTowerDelta: number;
+  firstBloodDelta: number;
+  blueWrDelta: number;
+  redWrDelta: number;
+  topsideBiasDelta: number;
+  pinchTargetName: string;
+  pinchTargetRole: Role;
+  pinchTargetGrade: string;
+  pinchTargetProven: number;
+  callouts: string[];
+}
+
+const round1 = (n: number) => Math.round(n * 10) / 10;
+
+export function computeMatchupComparison(
+  teamA: TeamProfile,
+  teamB: TeamProfile
+): MatchupComparison {
+  const firstGrubDelta = round1(teamA.macro.firstGrubPct - teamB.macro.firstGrubPct);
+  const firstDragonDelta = round1(teamA.macro.firstDragonPct - teamB.macro.firstDragonPct);
+  const firstTowerDelta = round1(teamA.macro.firstTowerPct - teamB.macro.firstTowerPct);
+  const firstBloodDelta = round1(teamA.macro.firstBloodPct - teamB.macro.firstBloodPct);
+  const blueWrDelta = round1(teamA.blueWinRate - teamB.blueWinRate);
+  const redWrDelta = round1(teamA.redWinRate - teamB.redWinRate);
+  const topsideBiasDelta = round1(teamA.macro.topsidePlateShare - teamB.macro.topsidePlateShare);
+
+  const weakestOpp =
+    teamB.roster
+      .slice()
+      .sort((a, b) => a.provenChamps - b.provenChamps || b.top3Share - a.top3Share)[0] ||
+    teamB.roster[0];
+
+  const callouts: string[] = [];
+  if (firstGrubDelta >= 5) {
+    callouts.push(`Contest 6:00 Voidgrubs aggressively — ${teamA.name} leads by +${firstGrubDelta}%.`);
+  } else if (firstGrubDelta <= -5) {
+    callouts.push(`Respect ${teamB.name}'s topside grub setups (${teamB.macro.firstGrubPct}%) or trade early Dragon.`);
+  }
+  if (firstDragonDelta >= 5) {
+    callouts.push(`Stack early Dragons — ${teamA.name} holds a +${firstDragonDelta}% First Dragon advantage.`);
+  } else if (firstDragonDelta <= -5) {
+    callouts.push(`Prep botside wave priority at 5:00 — ${teamB.name} takes First Dragon ${teamB.macro.firstDragonPct}% of games.`);
+  }
+  if (weakestOpp) {
+    callouts.push(
+      `Game 3–5 Fearless Target: pinch ${teamB.name}'s ${weakestOpp.role} (${weakestOpp.name}, ${weakestOpp.provenChamps} proven picks, Grade ${weakestOpp.depthGrade}).`
+    );
+  }
+
+  return {
+    teamAName: teamA.name,
+    teamBName: teamB.name,
+    firstGrubDelta,
+    firstDragonDelta,
+    firstTowerDelta,
+    firstBloodDelta,
+    blueWrDelta,
+    redWrDelta,
+    topsideBiasDelta,
+    pinchTargetName: weakestOpp?.name || 'N/A',
+    pinchTargetRole: weakestOpp?.role || 'TOP',
+    pinchTargetGrade: weakestOpp?.depthGrade || 'B',
+    pinchTargetProven: weakestOpp?.provenChamps ?? 0,
+    callouts,
+  };
+}
+
+export function generateSeriesDraftMarkdown(
+  series: GameDraftState[],
+  teamMap: Map<string, TeamProfile>,
+  alerts: RolePinchAlert[]
+): string {
+  const g1 = series[0];
+  const nameA = (g1 && teamMap.get(g1.blueTeamId)?.name) || 'Team A';
+  const nameB = (g1 && teamMap.get(g1.redTeamId)?.name) || 'Team B';
+
+  const lines: string[] = [
+    `# RiftPulse Bo5 Fearless Draft Series Plan — ${nameA} vs ${nameB}`,
+    `> Exported from RiftPulse War Room (Hard Fearless Draft · Official GRID 2025–2026 Telemetry)`,
+    '',
+    `| Game | Blue Team | Red Team | Blue Bans | Red Bans | Blue Picks | Red Picks | Locked Prior |`,
+    `| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :---: |`,
+  ];
+
+  series.forEach((gm, idx) => {
+    const bName = teamMap.get(gm.blueTeamId)?.name || gm.blueTeamId;
+    const rName = teamMap.get(gm.redTeamId)?.name || gm.redTeamId;
+    const lockedCount = getFearlessLockedMap(series, idx).size;
+    const fmt = (arr: (string | null)[]) => arr.filter(Boolean).join(', ') || '—';
+    lines.push(
+      `| **G${gm.gameNumber}** | ${bName} | ${rName} | ${fmt(gm.blueBans)} | ${fmt(gm.redBans)} | ${fmt(gm.bluePicks)} | ${fmt(gm.redPicks)} | ${lockedCount} |`
+    );
+  });
+
+  if (alerts.length > 0) {
+    lines.push('', `## Active Fearless Role-Pinch Alerts`);
+    for (const a of alerts) {
+      lines.push(
+        `- **[${a.severity}] ${a.teamName} · ${a.role} (${a.playerName})**: ${a.note}`
+      );
+    }
   }
 
   return lines.join('\n');

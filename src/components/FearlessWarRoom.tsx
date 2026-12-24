@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeftRight,
+  Download,
   FastForward,
   History,
   Lock,
@@ -28,6 +29,7 @@ import {
   createEmptyGameDraft,
   DRAFT_SEQUENCE,
   evaluateCompBalance,
+  generateSeriesDraftMarkdown,
   getFearlessLockedMap,
   getUnavailableInCurrentGame,
   ROLES,
@@ -141,6 +143,17 @@ export const FearlessWarRoom: React.FC<FearlessWarRoomProps> = ({
           : g
       )
     );
+  };
+
+  const handleExportSeriesPlan = () => {
+    const md = generateSeriesDraftMarkdown(series, teamMap, pinchAlerts);
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `riftpulse-bo5-plan-${blueTeam.name.toLowerCase().replace(/\s+/g, '-')}-vs-${redTeam.name.toLowerCase().replace(/\s+/g, '-')}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleAutoStep = () => {
@@ -350,6 +363,15 @@ export const FearlessWarRoom: React.FC<FearlessWarRoomProps> = ({
             title="Reset current game draft"
           >
             <RotateCcw className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            onClick={handleExportSeriesPlan}
+            className="flex items-center gap-1 rounded-xl border border-sky-500/40 bg-sky-500/15 px-2.5 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 cursor-pointer"
+            title="Export Games 1–5 Fearless Draft sequence & pinch alerts as Markdown"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Plan .md
           </button>
         </div>
       </div>

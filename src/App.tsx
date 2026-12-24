@@ -25,8 +25,9 @@ export function App() {
   const [teamBId, setTeamBId] = useState<string>(defaultTeamB);
   const [scoutTeamId, setScoutTeamId] = useState<string>(defaultTeamA);
 
-  // Automatically upgrade to full local GRID corpus when running locally with .cache/grid_lol_full.json
+  // Automatically upgrade to full local GRID corpus only in Vite dev mode (zero 404s on static GitHub Pages)
   useEffect(() => {
+    if (!import.meta.env.DEV) return;
     let alive = true;
     fetch('/api/local-grid-corpus')
       .then((res) => (res.ok ? res.json() : null))
@@ -169,6 +170,7 @@ export function App() {
           <MacroScoutingView
             teams={dataset.teams}
             selectedTeamId={scoutTeamId}
+            defaultOpponentId={teamBId}
             onSelectTeam={setScoutTeamId}
           />
         </div>

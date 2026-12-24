@@ -2,10 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   applyDraftAction,
   computeDraftRecommendations,
+  computeMatchupComparison,
   computeRolePinchAlerts,
+  computeSeriesDepletionCurve,
   createBo5Series,
   DRAFT_SEQUENCE,
   evaluateCompBalance,
+  generateScoutingMarkdown,
+  generateSeriesDraftMarkdown,
   getFearlessLockedMap,
   undoDraftAction,
 } from './fearlessEngine';
@@ -168,5 +172,59 @@ describe('Fearless Draft Engine', () => {
     const evalRes = evaluateCompBalance(["K'Sante", 'Vi', 'Azir', 'Ezreal', 'Rell'], c9, champMap);
     expect(evalRes.damageProfile).toBe('Balanced');
     expect(evalRes.engageStatus).toBe('Strong Engage');
+  });
+
+  it('computes head-to-head macro deltas and identifies weakest opponent pinch target', () => {
+    const c9 = makeTeam('c9', 'Cloud9 Kia');
+    const opp = makeTeam('opp', 'FlyQuest');
+    opp.macro.firstGrubPct = 48;
+    opp.macro.firstDragonPct = 64;
+    opp.blueWinRate = 55;
+
+    const cmp = computeMatchupComparison(c9, opp);
+    expect(cmp.firstGrubDelta).toBe(14);
+    expect(cmp.firstDragonDelta).toBe(-10);
+    expect(cmp.blueWrDelta).toBe(11.7);
+    expect(cmp.pinchTargetRole).toBe('TOP');
+    expect(cmp.pinchTargetName).toBe('FlyQuestTop');
+    expect(cmp.callouts.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('exports Bo5 Fearless Draft plan markdown table with locked counts and pinch alerts', () => {
+    const c9 = makeTeam('c9', 'Cloud9 Kia');
+    const tl = makeTeam('tl', 'Team Liquid');
+    const series = createBo5Series('c9', 'tl');
+    series[0].blueBans = ['Vi', null, null, null, null];
+    series[0].bluePicks = ["K'Sante", 'Azir', null, null, null];
+    const teamMap = new Map([
+      ['c9', c9],
+      ['tl', tl],
+    ]);
+    const champMap = new Map(MOCK_CHAMPS.map((c) => [c.name, c]));
+    const alerts = computeRolePinchAlerts(tl, c9, series, 1, champMap);
+
+    const md = generateSeriesDraftMarkdown(series, teamMap, alerts);
+    expect(md).toContain('# RiftPulse Bo5 Fearless Draft Series Plan — Cloud9 Kia vs Team Liquid');
+    expect(md).toContain('| **G1** |');
+    expect(md).toContain('| **G2** |');
+    expect(md).toContain("K'Sante, Azir");
+    expect(md).toContain('Active Fearless Role-Pinch Alerts');
+  });
+
+  it('projects Bo5 pool depletion curve across Games 1 to 5', () => {
+    const c9 = makeTeam('c9', 'Cloud9 Kia');
+    const curve = computeSeriesDepletionCurve(c9);
+    expect(curve).toHaveLength(5);
+    expect(curve[0].game).toBe('G1');
+    expect(curve[4].remainingProven).toBeLessThan(curve[0].remainingProven);
+  });
+
+  it('includes head-to-head deltas in exported scouting markdown dossier', () => {
+    const c9 = makeTeam('c9', 'Cloud9 Kia');
+    const opp = makeTeam('opp', 'Team Liquid');
+    const md = generateScoutingMarkdown(c9, opp);
+    expect(md).toContain('# Pre-Match Macro Scouting Dossier — Cloud9 Kia');
+    expect(md).toContain('## 4. Head-to-Head Matchup Edge vs Team Liquid');
+    expect(md).toContain('Primary Fearless Pinch Target');
   });
 });

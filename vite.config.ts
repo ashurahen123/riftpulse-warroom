@@ -23,6 +23,7 @@ function localGridCorpusPlugin(): Plugin {
 }
 
 export default defineConfig({
+  base: './',
   plugins: [react(), tailwindcss(), localGridCorpusPlugin()],
   server: {
     port: 5173,

@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Copy, Download, Shield, Swords, Target, Timer, Trophy } from 'lucide-react';
+import { Check, Copy, Download, Scale, Shield, Swords, Target, Timer, Trophy } from 'lucide-react';
 import type { TeamProfile } from '../types/warroom';
-import { generateScoutingMarkdown } from '../engine/fearlessEngine';
+import { computeMatchupComparison, generateScoutingMarkdown } from '../engine/fearlessEngine';
 import { formatClock } from '../utils/ddragon';
 import { ChampionAvatar } from './ChampionAvatar';
 import { SummonersRiftMap } from './SummonersRiftMap';
@@ -9,15 +9,18 @@ import { SummonersRiftMap } from './SummonersRiftMap';
 interface MacroScoutingViewProps {
   teams: TeamProfile[];
   selectedTeamId: string;
+  defaultOpponentId?: string;
   onSelectTeam: (id: string) => void;
 }
 
 export const MacroScoutingView: React.FC<MacroScoutingViewProps> = ({
   teams,
   selectedTeamId,
+  defaultOpponentId,
   onSelectTeam,
 }) => {
   const [leagueFilter, setLeagueFilter] = useState<string>('ALL');
+  const [opponentId, setOpponentId] = useState<string>(defaultOpponentId || '');
   const [copied, setCopied] = useState(false);
 
   const leagues = useMemo(() => {
@@ -36,8 +39,21 @@ export const MacroScoutingView: React.FC<MacroScoutingViewProps> = ({
     [teams, selectedTeamId, filteredTeams]
   );
 
+  const opponent = useMemo(
+    () =>
+      teams.find((t) => t.id === opponentId && t.id !== team.id) ||
+      teams.find((t) => t.id !== team.id && t.league === team.league) ||
+      teams.find((t) => t.id !== team.id),
+    [teams, opponentId, team]
+  );
+
+  const matchup = useMemo(
+    () => (opponent ? computeMatchupComparison(team, opponent) : null),
+    [team, opponent]
+  );
+
   const handleCopyBrief = async () => {
-    const md = generateScoutingMarkdown(team);
+    const md = generateScoutingMarkdown(team, opponent);
     try {
       await navigator.clipboard.writeText(md);
       setCopied(true);
@@ -49,7 +65,7 @@ export const MacroScoutingView: React.FC<MacroScoutingViewProps> = ({
   };
 
   const handleDownloadBrief = () => {
-    const md = generateScoutingMarkdown(team);
+    const md = generateScoutingMarkdown(team, opponent);
     const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -128,6 +144,26 @@ export const MacroScoutingView: React.FC<MacroScoutingViewProps> = ({
               </option>
             ))}
           </select>
+
+          {opponent && (
+            <div className="flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-950/25 px-2.5 py-1.5">
+              <span className="text-[11px] font-bold uppercase text-rose-300">VS</span>
+              <select
+                value={opponent.id}
+                onChange={(e) => setOpponentId(e.target.value)}
+                aria-label="Compare against opponent"
+                className="bg-transparent text-xs font-semibold text-white outline-none cursor-pointer"
+              >
+                {teams
+                  .filter((t) => t.id !== team.id)
+                  .map((t) => (
+                    <option key={t.id} value={t.id} className="bg-slate-900">
+                      {t.name} ({t.league})
+                    </option>
+                  ))}
+              </select>
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
@@ -216,6 +252,61 @@ export const MacroScoutingView: React.FC<MacroScoutingViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Head-to-Head Coach Edge Card */}
+      {matchup && opponent && (
+        <div className="tactical-card rounded-2xl border border-sky-500/25 p-4 flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Scale className="h-4 w-4 text-sky-400" />
+              <h3 className="font-display text-sm font-bold uppercase tracking-wide text-white">
+                Head-to-Head Coach Edge: <span className="text-sky-300">{matchup.teamAName}</span> vs{' '}
+                <span className="text-rose-300">{matchup.teamBName}</span>
+              </h3>
+            </div>
+            <span className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-amber-200">
+              Pinch Target: {matchup.pinchTargetRole} · {matchup.pinchTargetName} (Grade {matchup.pinchTargetGrade} ·{' '}
+              {matchup.pinchTargetProven} proven)
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+            {[
+              { label: '1st Voidgrub Δ', val: matchup.firstGrubDelta },
+              { label: '1st Dragon Δ', val: matchup.firstDragonDelta },
+              { label: '1st Turret Δ', val: matchup.firstTowerDelta },
+              { label: '1st Blood Δ', val: matchup.firstBloodDelta },
+              { label: 'Blue Side WR Δ', val: matchup.blueWrDelta },
+              { label: 'Topside Bias Δ', val: matchup.topsideBiasDelta },
+            ].map((m) => (
+              <div
+                key={m.label}
+                className="rounded-xl border border-slate-800 bg-slate-950/75 px-3 py-2 flex flex-col justify-between"
+              >
+                <span className="text-[10px] uppercase tracking-wider text-slate-400">{m.label}</span>
+                <span
+                  className={`mt-1 font-mono-num text-base font-bold ${
+                    m.val > 1.5 ? 'text-emerald-300' : m.val < -1.5 ? 'text-rose-300' : 'text-slate-200'
+                  }`}
+                >
+                  {m.val >= 0 ? `+${m.val}%` : `${m.val}%`}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {matchup.callouts.map((c) => (
+              <span
+                key={c}
+                className="rounded-lg border border-slate-700/80 bg-slate-900/90 px-2.5 py-1 text-[11px] text-slate-200"
+              >
+                {c}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Middle Analytical Grid: Objective Priority + Real GRID Rift Map + Ban Profile */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
