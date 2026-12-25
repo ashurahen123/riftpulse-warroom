@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Check, Copy, Download, Scale, Shield, Swords, Target, Timer, Trophy } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowRight, Check, Copy, Download, Scale, Shield, Swords, Target, Timer, Trophy } from 'lucide-react';
 import type { TeamProfile } from '../types/warroom';
 import { computeMatchupComparison, generateScoutingMarkdown } from '../engine/fearlessEngine';
 import { formatClock } from '../utils/ddragon';
@@ -11,6 +11,7 @@ interface MacroScoutingViewProps {
   selectedTeamId: string;
   defaultOpponentId?: string;
   onSelectTeam: (id: string) => void;
+  onLaunchWarRoom?: (teamAId: string, teamBId: string) => void;
 }
 
 export const MacroScoutingView: React.FC<MacroScoutingViewProps> = ({
@@ -18,10 +19,15 @@ export const MacroScoutingView: React.FC<MacroScoutingViewProps> = ({
   selectedTeamId,
   defaultOpponentId,
   onSelectTeam,
+  onLaunchWarRoom,
 }) => {
   const [leagueFilter, setLeagueFilter] = useState<string>('ALL');
   const [opponentId, setOpponentId] = useState<string>(defaultOpponentId || '');
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (defaultOpponentId) setOpponentId(defaultOpponentId);
+  }, [defaultOpponentId]);
 
   const leagues = useMemo(() => {
     const set = new Set<string>();
@@ -264,10 +270,21 @@ export const MacroScoutingView: React.FC<MacroScoutingViewProps> = ({
                 <span className="text-rose-300">{matchup.teamBName}</span>
               </h3>
             </div>
-            <span className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-amber-200">
-              Pinch Target: {matchup.pinchTargetRole} · {matchup.pinchTargetName} (Grade {matchup.pinchTargetGrade} ·{' '}
-              {matchup.pinchTargetProven} proven)
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-amber-200">
+                Pinch Target: {matchup.pinchTargetRole} · {matchup.pinchTargetName} (Grade {matchup.pinchTargetGrade} ·{' '}
+                {matchup.pinchTargetProven} proven)
+              </span>
+              {onLaunchWarRoom && (
+                <button
+                  onClick={() => onLaunchWarRoom(team.id, opponent.id)}
+                  className="flex items-center gap-1 rounded-lg bg-sky-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:bg-sky-400 transition cursor-pointer"
+                >
+                  Simulate in War Room
+                  <ArrowRight className="h-3 w-3" />
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">

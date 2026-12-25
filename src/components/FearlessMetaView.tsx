@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Flame, Globe2, Search, Sparkles } from 'lucide-react';
 import type { ChampionMeta, LeagueSummary, Role } from '../types/warroom';
-import { ROLES } from '../engine/fearlessEngine';
+import { getChampionLeagueView, ROLES } from '../engine/fearlessEngine';
 import { ChampionAvatar } from './ChampionAvatar';
 
 interface FearlessMetaViewProps {
@@ -10,19 +10,32 @@ interface FearlessMetaViewProps {
 }
 
 export const FearlessMetaView: React.FC<FearlessMetaViewProps> = ({ leagues, champions }) => {
+  const [selectedLeague, setSelectedLeague] = useState<string>('ALL');
   const [role, setRole] = useState<'ALL' | Role>('ALL');
   const [sortBy, setSortBy] = useState<'presence' | 'winRate' | 'fearlessLate'>('presence');
   const [query, setQuery] = useState('');
-  const [selectedChamp, setSelectedChamp] = useState<ChampionMeta>(champions[0]);
+  const [selectedChampName, setSelectedChampName] = useState<string>(champions[0]?.name || '');
+
+  const leagueGames = useMemo(
+    () => leagues.find((l) => l.league === selectedLeague)?.games || 0,
+    [leagues, selectedLeague]
+  );
+
+  const leagueChamps = useMemo(
+    () => getChampionLeagueView(champions, selectedLeague, leagueGames),
+    [champions, selectedLeague, leagueGames]
+  );
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return champions
+    const minWrPicks = selectedLeague === 'ALL' ? 12 : 4;
+    const minLatePicks = selectedLeague === 'ALL' ? 10 : 3;
+    return leagueChamps
       .filter((c) => {
         if (role !== 'ALL' && c.role !== role) return false;
         if (q && !c.name.toLowerCase().includes(q)) return false;
-        if (sortBy === 'winRate' && c.picks < 12) return false;
-        if (sortBy === 'fearlessLate' && c.picks < 10) return false;
+        if (sortBy === 'winRate' && c.picks < minWrPicks) return false;
+        if (sortBy === 'fearlessLate' && c.picks < minLatePicks) return false;
         return true;
       })
       .sort((a, b) => {
@@ -31,28 +44,57 @@ export const FearlessMetaView: React.FC<FearlessMetaViewProps> = ({ leagues, cha
         return b.presencePct - a.presencePct;
       })
       .slice(0, 60);
-  }, [champions, role, sortBy, query]);
+  }, [leagueChamps, selectedLeague, role, sortBy, query]);
 
-  const activeChamp = selectedChamp || filtered[0] || champions[0];
+  const activeChamp = useMemo(
+    () => leagueChamps.find((c) => c.name === selectedChampName) || filtered[0] || leagueChamps[0] || champions[0],
+    [leagueChamps, selectedChampName, filtered, champions]
+  );
 
   return (
     <div className="flex flex-col gap-4">
-      {/* League Telemetry Cards */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        {leagues.slice(0, 6).map((lg) => (
-          <div key={lg.league} className="tactical-card rounded-2xl p-3.5">
-            <div className="flex items-center justify-between">
-              <span className="font-display text-sm font-bold text-white">{lg.league}</span>
-              <Globe2 className="h-3.5 w-3.5 text-sky-400" />
-            </div>
-            <div className="mt-2 font-mono-num text-lg font-bold text-sky-300">{lg.games} Games</div>
-            <div className="mt-1 flex items-center justify-between font-mono-num text-[10px] text-slate-400">
-              <span>Blue {lg.blueWinRate}%</span>
-              <span>{lg.avgDurationMin}m</span>
-              <span>{lg.avgKillsPerGame} K/G</span>
-            </div>
-          </div>
-        ))}
+      {/* Interactive Cross-League Telemetry Filter Cards */}
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="font-display font-semibold uppercase tracking-wider text-slate-300">
+            Click Any League to Slice Champion Presence &amp; Win Rates Live
+          </span>
+          {selectedLeague !== 'ALL' && (
+            <button
+              onClick={() => setSelectedLeague('ALL')}
+              className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25 cursor-pointer"
+            >
+              Showing {selectedLeague} Only · Reset to All Leagues
+            </button>
+          )}
+        </div>
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+          {leagues.slice(0, 6).map((lg) => {
+            const isSelected = selectedLeague === lg.league;
+            return (
+              <button
+                key={lg.league}
+                onClick={() => setSelectedLeague(isSelected ? 'ALL' : lg.league)}
+                className={`tactical-card rounded-2xl p-3.5 text-left transition cursor-pointer ${
+                  isSelected
+                    ? 'border-sky-400 bg-sky-500/15 ring-2 ring-sky-400/50 shadow-[0_0_20px_rgba(0,174,255,0.22)]'
+                    : 'hover:border-sky-500/50 hover:bg-slate-800/70'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-display text-sm font-bold text-white">{lg.league}</span>
+                  <Globe2 className={`h-3.5 w-3.5 ${isSelected ? 'text-sky-300' : 'text-sky-400/70'}`} />
+                </div>
+                <div className="mt-2 font-mono-num text-lg font-bold text-sky-300">{lg.games} Games</div>
+                <div className="mt-1 flex items-center justify-between font-mono-num text-[10px] text-slate-400">
+                  <span>Blue {lg.blueWinRate}%</span>
+                  <span>{lg.avgDurationMin}m</span>
+                  <span>{lg.avgKillsPerGame} K/G</span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
@@ -130,7 +172,7 @@ export const FearlessMetaView: React.FC<FearlessMetaViewProps> = ({ leagues, cha
                 {filtered.map((ch) => (
                   <tr
                     key={ch.name}
-                    onClick={() => setSelectedChamp(ch)}
+                    onClick={() => setSelectedChampName(ch.name)}
                     className={`cursor-pointer transition ${
                       activeChamp?.name === ch.name
                         ? 'bg-sky-500/15'

@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
   ArrowLeftRight,
   Download,
@@ -23,6 +24,7 @@ import type {
 import {
   applyDraftAction,
   computeDraftRecommendations,
+  computeDraftWinProbability,
   computeRolePinchAlerts,
   computeSeriesDepletionCurve,
   createBo5Series,
@@ -62,6 +64,20 @@ export const FearlessWarRoom: React.FC<FearlessWarRoomProps> = ({
 
   const teamMap = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
   const champMap = useMemo(() => new Map(champions.map((c) => [c.name, c])), [champions]);
+
+  // Keep series synced if parent switches matchup (e.g., from Macro Scouting "Open in War Room")
+  useEffect(() => {
+    const g1 = series[0];
+    if (
+      g1 &&
+      !activeReplayLabel &&
+      ((g1.blueTeamId !== teamAId && g1.redTeamId !== teamAId) ||
+        (g1.blueTeamId !== teamBId && g1.redTeamId !== teamBId))
+    ) {
+      setSeries(createBo5Series(teamAId, teamBId));
+      setGameIdx(0);
+    }
+  }, [teamAId, teamBId, series, activeReplayLabel]);
 
   // Keep series synced if team selection changed
   const handleSelectTeamA = (newA: string) => {
@@ -105,6 +121,11 @@ export const FearlessWarRoom: React.FC<FearlessWarRoomProps> = ({
   const redEval = useMemo(
     () => evaluateCompBalance(currentGame.redPicks, redTeam, champMap),
     [currentGame.redPicks, redTeam, champMap]
+  );
+
+  const winProb = useMemo(
+    () => computeDraftWinProbability(blueTeam, redTeam, series, gameIdx, champMap),
+    [blueTeam, redTeam, series, gameIdx, champMap]
   );
 
   const depletionA = useMemo(() => computeSeriesDepletionCurve(blueTeam), [blueTeam]);
@@ -388,6 +409,52 @@ export const FearlessWarRoom: React.FC<FearlessWarRoomProps> = ({
         </div>
       )}
 
+      {/* Live Transparent Draft Win-Probability Gauge */}
+      <div className="tactical-card rounded-2xl px-4 py-3 flex flex-col gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2">
+            <Activity className="h-4 w-4 text-sky-400" />
+            <span className="font-display text-xs font-bold uppercase tracking-wider text-slate-200">
+              Live GRID Draft Win-Probability
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {winProb.factors.map((f) => (
+              <span
+                key={f.label}
+                className={`rounded-md border px-2 py-0.5 font-mono-num text-[10px] font-semibold ${
+                  f.side === 'blue'
+                    ? 'border-sky-500/35 bg-sky-500/10 text-sky-300'
+                    : f.side === 'red'
+                      ? 'border-rose-500/35 bg-rose-500/10 text-rose-300'
+                      : 'border-slate-700 bg-slate-900 text-slate-400'
+                }`}
+              >
+                {f.label} {f.delta >= 0 ? `+${f.delta}%` : `${f.delta}%`}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <div className="min-w-[120px] text-left">
+            <span className="font-display text-xs font-bold text-sky-300">{blueTeam.name}</span>
+            <span className="ml-2 font-mono-num text-sm font-bold text-white">{winProb.blueWinProb}%</span>
+          </div>
+          <div className="relative h-3 flex-1 overflow-hidden rounded-full bg-rose-500/80 shadow-inner">
+            <div
+              className="h-full bg-gradient-to-r from-sky-500 to-cyan-400 transition-all duration-300"
+              style={{ width: `${winProb.blueWinProb}%` }}
+            />
+            <div className="absolute bottom-0 left-1/2 top-0 w-[2px] bg-white/70" />
+          </div>
+          <div className="min-w-[120px] text-right">
+            <span className="mr-2 font-mono-num text-sm font-bold text-white">{winProb.redWinProb}%</span>
+            <span className="font-display text-xs font-bold text-rose-300">{redTeam.name}</span>
+          </div>
+        </div>
+      </div>
+
       {/* Main 3-Column Broadcast Draft Arena */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
         {/* LEFT: BLUE SIDE */}
@@ -574,21 +641,21 @@ export const FearlessWarRoom: React.FC<FearlessWarRoomProps> = ({
                   {lockedMap.size} Fearless Locked
                 </span>
               </div>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {recommendations.slice(0, 6).map((rec) => (
                   <button
                     key={rec.champ}
                     onClick={() => handlePickOrBan(rec.champ)}
-                    className="group flex items-start gap-2 rounded-xl border border-slate-700/80 bg-slate-900/90 p-2 text-left transition hover:border-sky-400/70 hover:bg-slate-800/90 cursor-pointer"
+                    className="group flex items-start gap-2.5 rounded-xl border border-slate-700/80 bg-slate-900/90 p-2.5 text-left transition hover:border-sky-400/70 hover:bg-slate-800/90 cursor-pointer"
                   >
                     <ChampionAvatar name={rec.champ} size="sm" />
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="truncate text-xs font-bold text-white group-hover:text-sky-300">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="text-xs font-bold text-white group-hover:text-sky-300">
                           {rec.champ}
                         </span>
                         <span
-                          className={`shrink-0 rounded px-1 py-0.5 text-[9px] font-bold ${
+                          className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold ${
                             rec.badge === 'PINCH BAN'
                               ? 'bg-rose-500/25 text-rose-300'
                               : rec.badge === 'COUNTER PICK'
@@ -601,10 +668,15 @@ export const FearlessWarRoom: React.FC<FearlessWarRoomProps> = ({
                           {rec.badge}
                         </span>
                       </div>
-                      <div className="mt-0.5 truncate text-[10px] text-slate-300">
+                      <div className="mt-0.5 text-[11px] leading-snug text-slate-200">
                         {rec.reasons[0]}
                       </div>
-                      <div className="mt-0.5 font-mono-num text-[9px] text-slate-500">
+                      {rec.reasons[1] && (
+                        <div className="mt-0.5 text-[10px] leading-snug text-sky-300/90">
+                          {rec.reasons[1]}
+                        </div>
+                      )}
+                      <div className="mt-1 font-mono-num text-[10px] text-slate-400">
                         {rec.role} · {rec.presencePct}% P+B · {rec.globalWr}% WR
                       </div>
                     </div>
@@ -834,7 +906,7 @@ export const FearlessWarRoom: React.FC<FearlessWarRoomProps> = ({
               </h3>
             </div>
             <span className="text-xs text-slate-400">
-              Flags rosters with ≤2 proven picks remaining in open roles
+              Flags rosters with ≤2 Tier-1 signature picks open
             </span>
           </div>
 

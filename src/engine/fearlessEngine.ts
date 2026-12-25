@@ -184,8 +184,18 @@ export function inferFilledRoles(
   return filled;
 }
 
+export function getSignatureComfortPool(player: TeamProfile['roster'][number]) {
+  // Scale signature comfort threshold with sample size so deep 100+ game rosters
+  // highlight genuine Tier-1 tournament anchors in Games 3–5 Fearless Draft.
+  const minSigGames = Math.max(2, Math.round(player.games * 0.06));
+  const tier1 = player.champs.filter((c) => c.games >= minSigGames);
+  if (tier1.length >= 2) return tier1.slice(0, 5);
+  const proven = player.champs.filter((c) => c.games >= 2);
+  return proven.length >= 2 ? proven.slice(0, 5) : player.champs.slice(0, 4);
+}
+
 /**
- * Computes real-time Role Pinch Alerts for both teams based on remaining proven picks.
+ * Computes real-time Role Pinch Alerts for both teams based on remaining Tier-1 comfort picks.
  */
 export function computeRolePinchAlerts(
   blueTeam: TeamProfile,
@@ -211,9 +221,8 @@ export function computeRolePinchAlerts(
   const analyzeSide = (team: TeamProfile, side: Side, filledRoles: Set<Role>) => {
     for (const player of team.roster) {
       if (filledRoles.has(player.role)) continue;
-      // Proven picks = played >= 2 games (or top 4 played champs if small sample)
-      const proven = player.champs.filter((c) => c.games >= 2);
-      const basePool = proven.length >= 2 ? proven : player.champs.slice(0, 4);
+      const basePool = getSignatureComfortPool(player);
+      const cleanName = player.name.trim();
 
       const remaining = basePool
         .filter((c) => !locked.has(c.name) && !currentBanned.has(c.name) && !currentPicked.has(c.name))
@@ -222,23 +231,23 @@ export function computeRolePinchAlerts(
       const bannedCount = basePool.filter((c) => currentBanned.has(c.name)).length;
 
       let severity: 'CRITICAL' | 'WARNING' | 'SAFE' = 'SAFE';
-      let note = `${remaining.length} proven comfort picks still open`;
+      let note = `${remaining.length} signature comfort picks still open`;
       if (remaining.length <= 1) {
         severity = 'CRITICAL';
         note =
           remaining.length === 0
-            ? `0 proven picks left! Forced onto pocket/untested pick.`
-            : `Last proven pick: ${remaining[0]} — prime pinch target!`;
+            ? `0 Tier-1 signature picks left! Forced onto pocket/untested pick.`
+            : `Last Tier-1 signature pick: ${remaining[0]} — prime pinch target!`;
       } else if (remaining.length === 2) {
         severity = 'WARNING';
-        note = `Only 2 comfort picks open (${remaining.join(', ')}) — Phase 2 ban pinch ready.`;
+        note = `Only 2 signature picks open (${remaining.join(', ')}) — Phase 2 ban pinch ready.`;
       }
 
       if (severity !== 'SAFE') {
         alerts.push({
           side,
           teamName: team.name,
-          playerName: player.name,
+          playerName: cleanName,
           role: player.role,
           remainingProven: remaining,
           lockedCount,
@@ -303,20 +312,21 @@ export function computeDraftRecommendations(
       // Enemy player mastery check
       const enemyPlayer = enemyTeam.roster.find((p) => p.role === champ.role);
       if (enemyPlayer) {
+        const cleanPlayer = enemyPlayer.name.trim();
         const mastery = enemyPlayer.champs.find((c) => c.name === champ.name);
         if (mastery) {
           score += mastery.games * 4.2 + (mastery.wr - 45) * 0.55;
-          matchedPlayer = enemyPlayer.name;
-          reasons.push(`${enemyPlayer.name}: ${mastery.games}g (${mastery.wr}% WR)`);
+          matchedPlayer = cleanPlayer;
+          reasons.push(`${cleanPlayer}: ${mastery.games}g (${mastery.wr}% WR)`);
 
-          // Role Pinch Multiplier!
-          const provenOpen = enemyPlayer.champs
-            .filter((c) => c.games >= 2)
-            .filter((c) => !locked.has(c.name) && !unavailable.has(c.name));
-          if (provenOpen.length <= 2) {
+          // Role Pinch Multiplier calibrated to Tier-1 signature comfort pool!
+          const sigPool = getSignatureComfortPool(enemyPlayer);
+          const inSig = sigPool.some((c) => c.name === champ.name);
+          const sigOpen = sigPool.filter((c) => !locked.has(c.name) && !unavailable.has(c.name));
+          if (inSig && sigOpen.length <= 2) {
             score += 24;
             badge = 'PINCH BAN';
-            reasons.unshift(`PINCH: 1 of ${provenOpen.length} proven ${enemyPlayer.role} picks left`);
+            reasons.unshift(`PINCH: 1 of ${sigOpen.length} Tier-1 ${enemyPlayer.role} picks left`);
           }
         }
       }
@@ -373,11 +383,12 @@ export function computeDraftRecommendations(
       // 1. Our roster player comfort
       const ourPlayer = actingTeam.roster.find((p) => p.role === champ.role);
       if (ourPlayer) {
+        const cleanPlayer = ourPlayer.name.trim();
         const mastery = ourPlayer.champs.find((c) => c.name === champ.name);
         if (mastery) {
           score += mastery.games * 3.8 + (mastery.wr - 46) * 0.65;
-          matchedPlayer = ourPlayer.name;
-          reasons.push(`${ourPlayer.name} comfort: ${mastery.games}g · ${mastery.wr}% WR`);
+          matchedPlayer = cleanPlayer;
+          reasons.push(`${cleanPlayer} comfort: ${mastery.games}g · ${mastery.wr}% WR`);
         }
       }
 
@@ -684,4 +695,149 @@ export function generateSeriesDraftMarkdown(
   }
 
   return lines.join('\n');
+}
+
+export interface WinProbFactor {
+  label: string;
+  delta: number; // positive favors Blue, negative favors Red
+  side: 'blue' | 'red' | 'even';
+}
+
+export interface DraftWinProbability {
+  blueWinProb: number;
+  redWinProb: number;
+  favored: 'blue' | 'red' | 'even';
+  factors: WinProbFactor[];
+}
+
+/**
+ * Transparent live draft win-probability decomposition (zero black-box magic).
+ * Combines Blue/Red side historical WR, roster comfort, GRID pro synergies,
+ * direct counter matchups, comp balance, and Game 3–5 Fearless signature depth.
+ */
+export function computeDraftWinProbability(
+  blueTeam: TeamProfile,
+  redTeam: TeamProfile,
+  series: GameDraftState[],
+  currentGameIndex: number,
+  champMap: Map<string, ChampionMeta>
+): DraftWinProbability {
+  const gm = series[currentGameIndex];
+  const bluePicks = (gm?.bluePicks || []).filter(Boolean) as string[];
+  const redPicks = (gm?.redPicks || []).filter(Boolean) as string[];
+  const blueEval = evaluateCompBalance(gm?.bluePicks || [], blueTeam, champMap);
+  const redEval = evaluateCompBalance(gm?.redPicks || [], redTeam, champMap);
+
+  const sideDelta = round1((blueTeam.blueWinRate - redTeam.redWinRate) * 0.16);
+  const comfortDelta =
+    bluePicks.length > 0 || redPicks.length > 0
+      ? round1((blueEval.avgComfortWr - redEval.avgComfortWr) * 0.22)
+      : 0;
+
+  // Pairwise GRID pro synergy edge
+  const calcSynergy = (picks: string[]) => {
+    let total = 0;
+    for (let i = 0; i < picks.length; i++) {
+      const m = champMap.get(picks[i]);
+      if (!m) continue;
+      for (let j = i + 1; j < picks.length; j++) {
+        const syn = m.synergies.find((s) => s.name === picks[j]);
+        if (syn) total += (syn.wr - 50) * 0.14;
+      }
+    }
+    return total;
+  };
+  const synergyDelta = round1(calcSynergy(bluePicks) - calcSynergy(redPicks));
+
+  // Direct cross-team counter-pick matchups
+  let counterScore = 0;
+  for (const bp of bluePicks) {
+    const bm = champMap.get(bp);
+    for (const rp of redPicks) {
+      const rm = champMap.get(rp);
+      const redCountersBlue = bm?.counteredBy.find((c) => c.name === rp);
+      if (redCountersBlue) counterScore -= (redCountersBlue.oppWr - 50) * 0.16;
+      const blueCountersRed = rm?.counteredBy.find((c) => c.name === bp);
+      if (blueCountersRed) counterScore += (blueCountersRed.oppWr - 50) * 0.16;
+    }
+  }
+  const counterDelta = round1(counterScore);
+
+  // Comp structure (damage balance + engage)
+  const structScore = (ev: CompEvaluation, cnt: number) => {
+    let s = 0;
+    if (ev.damageProfile === 'Balanced') s += 2.0;
+    else if (ev.damageProfile !== 'Incomplete') s -= 2.2;
+    if (ev.engageCount >= 2) s += 1.6;
+    else if (cnt >= 4 && ev.engageCount === 0) s -= 2.5;
+    return s;
+  };
+  const compDelta = round1(structScore(blueEval, bluePicks.length) - structScore(redEval, redPicks.length));
+
+  // Game 3–5 Fearless signature pool depth edge on open roles
+  let depthDelta = 0;
+  if ((gm?.gameNumber || 1) >= 3) {
+    const unavailable = getUnavailableInCurrentGame(series, currentGameIndex);
+    const blueFilled = inferFilledRoles(bluePicks, champMap);
+    const redFilled = inferFilledRoles(redPicks, champMap);
+    const openDepth = (team: TeamProfile, filled: Set<Role>) =>
+      team.roster
+        .filter((p) => !filled.has(p.role))
+        .reduce(
+          (acc, p) => acc + getSignatureComfortPool(p).filter((c) => !unavailable.has(c.name)).length,
+          0
+        );
+    depthDelta = round1((openDepth(blueTeam, blueFilled) - openDepth(redTeam, redFilled)) * 0.45);
+  }
+
+  const rawBlue = 50 + sideDelta + comfortDelta + synergyDelta + counterDelta + compDelta + depthDelta;
+  const blueWinProb = round1(Math.max(25, Math.min(75, rawBlue)));
+  const redWinProb = round1(100 - blueWinProb);
+  const favored: DraftWinProbability['favored'] =
+    blueWinProb > 51 ? 'blue' : redWinProb > 51 ? 'red' : 'even';
+
+  const makeFactor = (label: string, delta: number): WinProbFactor => ({
+    label,
+    delta,
+    side: delta > 0.3 ? 'blue' : delta < -0.3 ? 'red' : 'even',
+  });
+
+  const factors = [
+    makeFactor('Side WR', sideDelta),
+    makeFactor('Comfort', comfortDelta),
+    makeFactor('Synergy', synergyDelta),
+    makeFactor('Counters', counterDelta),
+    makeFactor('Comp', compDelta),
+    ...((gm?.gameNumber || 1) >= 3 ? [makeFactor('Fearless Depth', depthDelta)] : []),
+  ];
+
+  return { blueWinProb, redWinProb, favored, factors };
+}
+
+/**
+ * Slices global ChampionMeta stats into league-specific presence & win rate
+ * when a coach clicks a specific pro league card (LCK, LEC, LCS, LTA).
+ */
+export function getChampionLeagueView(
+  champions: ChampionMeta[],
+  leagueName: string,
+  leagueGames: number
+): ChampionMeta[] {
+  if (leagueName === 'ALL' || !leagueGames) return champions;
+  return champions
+    .map((c) => {
+      const lg = c.byLeague?.[leagueName];
+      if (!lg || (lg.picks === 0 && lg.bans === 0)) return null;
+      const presencePct = round1(((lg.picks + lg.bans) / leagueGames) * 100);
+      const winRate = lg.picks > 0 ? round1((lg.wins / lg.picks) * 100) : 0;
+      return {
+        ...c,
+        picks: lg.picks,
+        wins: lg.wins,
+        bans: lg.bans,
+        presencePct,
+        winRate,
+      };
+    })
+    .filter((x): x is ChampionMeta => x !== null);
 }

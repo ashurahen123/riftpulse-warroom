@@ -172,6 +172,11 @@ export function App() {
             selectedTeamId={scoutTeamId}
             defaultOpponentId={teamBId}
             onSelectTeam={setScoutTeamId}
+            onLaunchWarRoom={(a, b) => {
+              setTeamAId(a);
+              setTeamBId(b);
+              setTab('warroom');
+            }}
           />
         </div>
 

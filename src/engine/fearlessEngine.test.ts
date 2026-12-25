@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applyDraftAction,
   computeDraftRecommendations,
+  computeDraftWinProbability,
   computeMatchupComparison,
   computeRolePinchAlerts,
   computeSeriesDepletionCurve,
@@ -10,7 +11,9 @@ import {
   evaluateCompBalance,
   generateScoutingMarkdown,
   generateSeriesDraftMarkdown,
+  getChampionLeagueView,
   getFearlessLockedMap,
+  getSignatureComfortPool,
   undoDraftAction,
 } from './fearlessEngine';
 import type { ChampionMeta, TeamProfile } from '../types/warroom';
@@ -226,5 +229,66 @@ describe('Fearless Draft Engine', () => {
     expect(md).toContain('# Pre-Match Macro Scouting Dossier — Cloud9 Kia');
     expect(md).toContain('## 4. Head-to-Head Matchup Edge vs Team Liquid');
     expect(md).toContain('Primary Fearless Pinch Target');
+  });
+
+  it('scales signature comfort pools for deep 140-game rosters so Game 4 pinch alerts trigger accurately', () => {
+    const deepTeam = makeTeam('c9', 'Cloud9 Kia');
+    deepTeam.roster[0].games = 140;
+    deepTeam.roster[0].champs = [
+      { name: "K'Sante", games: 20, wins: 14, wr: 70, kda: 4.0 },
+      { name: 'Gwen', games: 15, wins: 10, wr: 66.7, kda: 3.5 },
+      { name: 'Rumble', games: 10, wins: 6, wr: 60, kda: 3.2 },
+      { name: 'Jax', games: 3, wins: 2, wr: 66.7, kda: 2.8 },
+      { name: 'Ornn', games: 2, wins: 1, wr: 50, kda: 2.5 },
+    ];
+    const sig = getSignatureComfortPool(deepTeam.roster[0]);
+    expect(sig.map((c) => c.name)).toEqual(["K'Sante", 'Gwen', 'Rumble']);
+
+    const series = createBo5Series('c9', 'tl');
+    series[0].bluePicks = ["K'Sante", null, null, null, null];
+    series[1].bluePicks = ['Gwen', null, null, null, null];
+    const champMap = new Map(MOCK_CHAMPS.map((c) => [c.name, c]));
+    const alerts = computeRolePinchAlerts(deepTeam, makeTeam('tl', 'Team Liquid'), series, 2, champMap);
+    const crit = alerts.find((a) => a.teamName === 'Cloud9 Kia' && a.role === 'TOP');
+    expect(crit?.severity).toBe('CRITICAL');
+    expect(crit?.remainingProven).toEqual(['Rumble']);
+  });
+
+  it('computes transparent draft win probability reacting to counter-picks and synergies', () => {
+    const c9 = makeTeam('c9', 'Cloud9 Kia');
+    const tl = makeTeam('tl', 'Team Liquid');
+    const series = createBo5Series('c9', 'tl');
+    const champMap = new Map(MOCK_CHAMPS.map((c) => [c.name, c]));
+
+    // Blue picks K'Sante + Azir (66.7% synergy); Red picks Gwen (60% counter vs K'Sante)
+    series[0].bluePicks = ["K'Sante", 'Azir', null, null, null];
+    series[0].redPicks = ['Gwen', null, null, null, null];
+
+    const prob = computeDraftWinProbability(c9, tl, series, 0, champMap);
+    expect(prob.blueWinProb + prob.redWinProb).toBeCloseTo(100, 1);
+    expect(prob.blueWinProb).toBeGreaterThanOrEqual(25);
+    expect(prob.blueWinProb).toBeLessThanOrEqual(75);
+    expect(prob.factors.find((f) => f.label === 'Synergy')?.delta).toBeGreaterThan(0);
+    expect(prob.factors.find((f) => f.label === 'Counters')?.delta).toBeLessThan(0);
+  });
+
+  it('slices global champion meta accurately by pro league (LCK vs LCS)', () => {
+    const withLeagues: ChampionMeta[] = [
+      {
+        ...MOCK_CHAMPS[0],
+        byLeague: {
+          LCK: { picks: 50, wins: 22, bans: 50 },
+          LCS: { picks: 20, wins: 14, bans: 30 },
+        },
+      },
+    ];
+    const lcs = getChampionLeagueView(withLeagues, 'LCS', 100);
+    expect(lcs).toHaveLength(1);
+    expect(lcs[0].presencePct).toBe(50);
+    expect(lcs[0].winRate).toBe(70);
+
+    const lck = getChampionLeagueView(withLeagues, 'LCK', 200);
+    expect(lck[0].presencePct).toBe(50);
+    expect(lck[0].winRate).toBe(44);
   });
 });
