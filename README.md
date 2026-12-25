@@ -1,5 +1,7 @@
 # RiftPulse · Cloud9 LoL Fearless Draft & Macro Scouting War Room
 
+![RiftPulse War Room Key Visual](./public/hero-cover.png)
+
 > **Cloud9 × JetBrains: Sky's The Limit Hackathon 2026 — Category 2 (League of Legends: Macro Scouting & Draft Management System)**
 
 - **Live Zero-Setup Demo (v2.0)**: https://ashurahen123.github.io/riftpulse-warroom/
