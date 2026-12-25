@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -64,20 +64,25 @@ export const FearlessWarRoom: React.FC<FearlessWarRoomProps> = ({
 
   const teamMap = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
   const champMap = useMemo(() => new Map(champions.map((c) => [c.name, c])), [champions]);
+  const prevMatchupRef = useRef(`${teamAId}::${teamBId}`);
 
-  // Keep series synced if parent switches matchup (e.g., from Macro Scouting "Open in War Room")
+  // Always resync series cleanly whenever parent changes matchup (including after Demo G4 Crunch)
   useEffect(() => {
-    const g1 = series[0];
-    if (
-      g1 &&
-      !activeReplayLabel &&
-      ((g1.blueTeamId !== teamAId && g1.redTeamId !== teamAId) ||
-        (g1.blueTeamId !== teamBId && g1.redTeamId !== teamBId))
-    ) {
-      setSeries(createBo5Series(teamAId, teamBId));
-      setGameIdx(0);
+    const key = `${teamAId}::${teamBId}`;
+    if (prevMatchupRef.current !== key) {
+      prevMatchupRef.current = key;
+      const g1 = series[0];
+      const alreadyMatches =
+        g1 &&
+        ((g1.blueTeamId === teamAId && g1.redTeamId === teamBId) ||
+          (g1.blueTeamId === teamBId && g1.redTeamId === teamAId));
+      if (!alreadyMatches) {
+        setSeries(createBo5Series(teamAId, teamBId));
+        setGameIdx(0);
+        setActiveReplayLabel('');
+      }
     }
-  }, [teamAId, teamBId, series, activeReplayLabel]);
+  }, [teamAId, teamBId, series]);
 
   // Keep series synced if team selection changed
   const handleSelectTeamA = (newA: string) => {
